@@ -8,7 +8,7 @@ st.set_page_config(page_title="Bonjour | HR Document Center", page_icon="📄", 
 st.markdown("""
 <style>
 #MainMenu, footer, header [data-testid="stToolbar"] {visibility: hidden;}
-.block-container {padding-top: 2rem; max-width: 820px;}
+.block-container {padding-top: 4.5rem; max-width: 820px;}
 .brand-bar {display:flex; align-items:center; gap:18px; padding:14px 0 18px 0; border-bottom:3px solid #1B4782; margin-bottom:22px;}
 .brand-bar h1 {font-size:1.55rem; margin:0; color:#1B4782; font-weight:700; line-height:1.2;}
 .brand-bar p {margin:2px 0 0 0; color:#6B7280; font-size:0.92rem;}
