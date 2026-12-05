@@ -5,7 +5,11 @@ import streamlit as st
 
 def _cfg():
     try:
-        return st.secrets["SUPABASE_URL"].rstrip("/"), st.secrets["SUPABASE_KEY"]
+        url = st.secrets["SUPABASE_URL"].strip().rstrip("/")
+        for tail in ("/rest/v1", "/rest"):
+            if url.endswith(tail):
+                url = url[: -len(tail)]
+        return url, st.secrets["SUPABASE_KEY"].strip()
     except Exception:
         return None
 
@@ -14,14 +18,21 @@ def is_persistent():
 
 # ---------- Supabase (REST) ----------
 def _h(key, extra=None):
-    h = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    h = {"apikey": key, "Content-Type": "application/json"}
+    if not key.startswith("sb_"):          # legacy JWT keys also go in the Authorization header
+        h["Authorization"] = f"Bearer {key}"
     h.update(extra or {}); return h
 
 def _sb(method, params="", **kw):
     url, key = _cfg()
     r = requests.request(method, f"{url}/rest/v1/documents{params}",
                          headers=_h(key, {"Prefer": "return=representation"}), timeout=20, **kw)
-    r.raise_for_status()
+    if not r.ok:
+        try:
+            j = r.json(); m = j.get("message") or j.get("hint") or j.get("error_description") or str(j)
+        except Exception:
+            m = r.text[:200]
+        raise RuntimeError(f"Database error {r.status_code}: {m}")
     return r.json() if r.text else []
 
 # ---------- SQLite fallback ----------
