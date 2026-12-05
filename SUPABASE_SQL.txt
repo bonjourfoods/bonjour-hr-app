@@ -1,0 +1,10 @@
+create table documents (
+  id bigint generated always as identity primary key,
+  created_at timestamptz default now(),
+  doc_type text,
+  title text,
+  employee text,
+  language text,
+  body text
+);
+alter table documents enable row level security;

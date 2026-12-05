@@ -15,11 +15,37 @@ def _border(par, side, color="1B4782", sz=8):
         e.set(qn(f"w:{k}"), v)
     b.append(e); pPr.append(b)
 
-def _add_inline(par, text, size=11):
+ARABIC = re.compile(r"[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]")
+URDU_FONT = "Arial"
+
+def is_rtl(text):
+    letters = [c for c in text if c.isalpha()]
+    return bool(letters) and sum(bool(ARABIC.match(c)) for c in letters) / len(letters) > 0.4
+
+def _rtl_par(par):
+    pPr = par._p.get_or_add_pPr()
+    pPr.append(OxmlElement("w:bidi"))
+
+def _rtl_run(run, size):
+    rPr = run._r.get_or_add_rPr()
+    f = rPr.find(qn("w:rFonts"))
+    if f is None:
+        f = OxmlElement("w:rFonts"); rPr.append(f)
+    f.set(qn("w:cs"), URDU_FONT)
+    rPr.append(OxmlElement("w:rtl"))
+    sz = OxmlElement("w:szCs"); sz.set(qn("w:val"), str(int(size * 2))); rPr.append(sz)
+    if run.bold:
+        rPr.append(OxmlElement("w:bCs"))
+
+def _add_inline(par, text, size=11, rtl=False):
     """**bold** support"""
+    if rtl:
+        _rtl_par(par); size += 1
     for i, part in enumerate(re.split(r"\*\*(.+?)\*\*", text)):
         if part:
             r = par.add_run(part); r.bold = (i % 2 == 1); r.font.size = Pt(size)
+            if rtl:
+                _rtl_run(r, size)
 
 def build_docx(title, body):
     doc = Document()
@@ -49,17 +75,23 @@ def build_docx(title, body):
     if title:
         t = doc.add_paragraph(); t.alignment = WD_ALIGN_PARAGRAPH.CENTER
         t.paragraph_format.space_after = Pt(10)
-        rt = t.add_run(title.upper()); rt.bold = True; rt.font.size = Pt(14); rt.font.color.rgb = BLUE
+        rtl_t = is_rtl(title)
+        if rtl_t:
+            _rtl_par(t)
+        rt = t.add_run(title if rtl_t else title.upper()); rt.bold = True; rt.font.size = Pt(15 if rtl_t else 14); rt.font.color.rgb = BLUE
+        if rtl_t:
+            _rtl_run(rt, 15)
     for line in body.splitlines():
         s = line.strip()
         p = doc.add_paragraph(); p.paragraph_format.space_after = Pt(6)
         if not s:
             p.paragraph_format.space_after = Pt(0); continue
+        rtl = is_rtl(s)
         if s.startswith("# "):
-            r = p.add_run(s[2:]); r.bold = True; r.font.size = Pt(12); continue
+            _add_inline(p, "**" + s[2:] + "**", 12, rtl); continue
         if re.match(r"^[-*] ", s):
             p.style = "List Bullet"; s = s[2:]
-        _add_inline(p, s)
+        _add_inline(p, s, 11, rtl)
     bio = io.BytesIO(); doc.save(bio); return bio.getvalue()
 
 def docx_to_pdf(docx_bytes):

@@ -1,6 +1,7 @@
 import datetime, hmac
 import streamlit as st
-import config, ai, docgen
+import config, ai, docgen, storage
+from templates_data import TEMPLATES, URDU_TITLES
 
 st.set_page_config(page_title="Bonjour | HR Document Center", page_icon="📄", layout="centered")
 
@@ -51,7 +52,7 @@ if not st.session_state.get("ok"):
 with st.sidebar:
     st.image(config.LOGO_PATH, width=120)
     st.markdown("**HR Document Center**")
-    st.caption("Generate professional HR documents on company letterhead in Word and PDF.")
+    page = st.radio("Navigation", ["New Document", "History"], key="nav", label_visibility="collapsed")
     st.divider()
     st.markdown("**Contact details on letterhead**")
     st.caption(f"{config.HR_EMAIL}  \n{config.HR_PHONE}  \n{config.ADDRESS}")
@@ -61,60 +62,123 @@ with st.sidebar:
 
 header()
 
-TYPES = ["Offer Letter", "Appointment Letter", "Joining Letter", "Experience Certificate", "Salary Certificate",
-         "Warning Letter", "Show Cause Notice", "Explanation Request", "Leave Application", "Leave Approval Letter",
-         "Promotion Letter", "Salary Increment Letter", "Transfer Letter", "Resignation Acceptance",
-         "Termination Letter", "Employment Agreement", "Non-Disclosure Agreement", "No Objection Certificate",
-         "Employment Verification Letter", "Other (describe below)"]
+TYPES = list(TEMPLATES.keys())
 
-# ---------- Step 1 ----------
-st.markdown("<div class='section-title'>Step 1 &nbsp;·&nbsp; Document details</div>", unsafe_allow_html=True)
-with st.form("details"):
-    c1, c2, c3 = st.columns([2, 1, 1])
-    dtype = c1.selectbox("Document type", TYPES)
-    lang = c2.selectbox("Language", ["English", "Urdu"])
-    tone = c3.selectbox("Tone", ["Formal", "Firm", "Friendly"])
-    c4, c5 = st.columns(2)
-    emp = c4.text_input("Employee / recipient name", placeholder="e.g. Ahmed Ali")
-    dept = c5.text_input("Designation / department", placeholder="e.g. Packing Department")
-    req = st.text_area("Requirements", height=150,
-        placeholder="Describe what the document should contain. Example: Warning for 3 days of unauthorised absence from 1 to 3 December 2026; "
-                    "request a written explanation within 2 working days.")
-    go = st.form_submit_button("Generate document", type="primary", use_container_width=True)
-st.markdown("<div class='note'>Tip: avoid entering sensitive data such as CNIC numbers or salary figures in the requirements. "
-            "Use placeholders and fill them in after downloading.</div>", unsafe_allow_html=True)
+def load_template():
+    st.session_state.req = TEMPLATES[st.session_state.dtype]
 
-if go:
-    if not req.strip():
-        st.warning("Please describe the document requirements first.")
-    else:
-        details = "\n".join(x for x in (f"Employee/recipient: {emp}" if emp else "",
-                                        f"Designation/department: {dept}" if dept else "", req) if x)
-        with st.spinner("Drafting your document..."):
-            try:
-                st.session_state.body = ai.generate(st.secrets["GEMINI_API_KEY"], dtype, details, lang, tone,
-                                                    datetime.date.today().strftime("%d %B %Y"))
-                st.session_state.title = dtype.split(" (")[0]
-            except ai.AIError as e:
-                st.error(str(e))
-            except Exception as e:
-                st.error(f"Something went wrong ({type(e).__name__}). Please try again.")
+def open_doc(row):
+    st.session_state.doc_id = row["id"]
+    st.session_state.title_edit = row.get("title") or ""
+    st.session_state.body_edit = row.get("body") or ""
+    st.session_state.fname = row.get("doc_type") or "Document"
+    st.session_state.doc_ready = True
+    st.session_state.nav = "New Document"
 
-# ---------- Step 2 ----------
-if "body" in st.session_state:
-    st.markdown("<br><div class='section-title'>Step 2 &nbsp;·&nbsp; Review and download</div>", unsafe_allow_html=True)
-    title = st.text_input("Document title", st.session_state.title)
-    body = st.text_area("Document text (editable)", st.session_state.body, height=400)
-    st.caption("Formatting: **bold**, '# Heading' for headings, '- ' for bullet points.")
-    docx_bytes = docgen.build_docx(title, body)
-    fname = title.strip() or "Document"
-    d1, d2 = st.columns(2)
-    d1.download_button("Download Word (editable)", docx_bytes, f"{fname}.docx",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document", use_container_width=True)
+def save_current():
+    if st.session_state.get("doc_id"):
+        try:
+            storage.update(st.session_state.doc_id, st.session_state.title_edit, st.session_state.body_edit)
+        except Exception:
+            pass
+
+def persistence_note():
+    if not storage.is_persistent():
+        st.warning("History is currently stored temporarily and may be cleared when the app restarts. "
+                   "Connect the database (see setup guide) to keep it permanently.")
+
+# =============== NEW DOCUMENT ===============
+if page == "New Document":
+    if "req" not in st.session_state:
+        st.session_state.dtype = TYPES[0]
+        st.session_state.req = TEMPLATES[TYPES[0]]
+
+    st.markdown("<div class='section-title'>Step 1 &nbsp;·&nbsp; Document details</div>", unsafe_allow_html=True)
+    with st.container(border=True):
+        c1, c2, c3 = st.columns([2, 1, 1])
+        dtype = c1.selectbox("Document type", TYPES, key="dtype", on_change=load_template)
+        lang = c2.selectbox("Language", ["English", "Urdu"], key="lang")
+        tone = c3.selectbox("Tone", ["Formal", "Firm", "Friendly"], key="tone")
+        c4, c5 = st.columns(2)
+        emp = c4.text_input("Employee / recipient name", key="emp", placeholder="e.g. Ahmed Ali")
+        dept = c5.text_input("Designation / department", key="dept", placeholder="e.g. Packing Department")
+        st.text_area("Requirements (suggested text, edit freely)", key="req", height=230,
+                     help="This text is suggested for the selected document type. Replace the [placeholders] "
+                          "and add or remove lines as needed.")
+        b1, b2 = st.columns([1, 3])
+        b1.button("Reset suggestion", on_click=load_template, use_container_width=True)
+        go = b2.button("Generate document", type="primary", use_container_width=True)
+    st.markdown("<div class='note'>Tip: avoid entering sensitive data such as CNIC numbers or salary figures. "
+                "Keep the [placeholders] and fill them in after downloading.</div>", unsafe_allow_html=True)
+
+    if go:
+        req = st.session_state.req
+        if not req.strip():
+            st.warning("Please describe the document requirements first.")
+        else:
+            details = "\n".join(x for x in (f"Employee/recipient: {emp}" if emp else "",
+                                            f"Designation/department: {dept}" if dept else "", req) if x)
+            with st.spinner("Drafting your document..."):
+                try:
+                    text = ai.generate(st.secrets["GEMINI_API_KEY"], dtype, details, lang, tone,
+                                       datetime.date.today().strftime("%d %B %Y"))
+                    base = dtype.split(" (")[0]
+                    title = (URDU_TITLES.get(dtype, "") if lang == "Urdu" else ("" if base == "Other" else base))
+                    st.session_state.title_edit = title
+                    st.session_state.body_edit = text
+                    st.session_state.fname = base
+                    st.session_state.doc_ready = True
+                    try:
+                        st.session_state.doc_id = storage.add(dtype, title, emp, lang, text)
+                    except Exception:
+                        st.session_state.doc_id = None
+                        st.warning("The document was created but could not be saved to History.")
+                except ai.AIError as e:
+                    st.error(str(e))
+                except Exception as e:
+                    st.error(f"Something went wrong ({type(e).__name__}). Please try again.")
+
+    if st.session_state.get("doc_ready"):
+        st.markdown("<br><div class='section-title'>Step 2 &nbsp;·&nbsp; Review and download</div>", unsafe_allow_html=True)
+        title = st.text_input("Document title", key="title_edit")
+        body = st.text_area("Document text (editable)", key="body_edit", height=400)
+        st.caption("Formatting: **bold**, '# Heading' for headings, '- ' for bullet points.")
+        docx_bytes = docgen.build_docx(title, body)
+        fname = st.session_state.get("fname", "Document")
+        d0, d1, d2 = st.columns(3)
+        d0.button("Save changes", on_click=save_current, use_container_width=True, disabled=not st.session_state.get("doc_id"))
+        d1.download_button("Download Word (editable)", docx_bytes, f"{fname}.docx",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            on_click=save_current, use_container_width=True)
+        try:
+            d2.download_button("Download PDF", docgen.docx_to_pdf(docx_bytes), f"{fname}.pdf",
+                               "application/pdf", on_click=save_current, use_container_width=True, type="primary")
+        except Exception:
+            d2.error("PDF could not be created. Please convert the Word file to PDF.")
+        st.info("This document was drafted by AI. Please review it carefully before issuing it. "
+                "Legal documents should be verified by the company's legal advisor.")
+
+# =============== HISTORY ===============
+else:
+    st.markdown("<div class='section-title'>Document history</div>", unsafe_allow_html=True)
+    persistence_note()
+    q = st.text_input("Search", placeholder="Search by employee, document type or text", label_visibility="collapsed")
     try:
-        d2.download_button("Download PDF", docgen.docx_to_pdf(docx_bytes), f"{fname}.pdf",
-                           "application/pdf", use_container_width=True, type="primary")
+        rows = storage.list_docs(q)
     except Exception:
-        d2.error("PDF could not be created. Please convert the Word file to PDF.")
-    st.info("This document was drafted by AI. Please review it carefully before issuing it. "
-            "Legal documents should be verified by the company's legal advisor.")
+        rows = []
+        st.error("History could not be loaded. Please check the database connection.")
+    if not rows:
+        st.info("No documents yet. Documents you generate will appear here automatically.")
+    st.caption(f"{len(rows)} document(s)")
+    for r in rows:
+        who = f" · {r['employee']}" if r.get("employee") else ""
+        with st.expander(f"{storage.fmt_time(r['created_at'])}  ·  {r['doc_type']}{who}"):
+            body = r.get("body") or ""
+            st.text(body[:600] + (" ..." if len(body) > 600 else ""))
+            a, b, _ = st.columns([1, 1, 3])
+            a.button("Open and download", key=f"o{r['id']}", on_click=open_doc, args=(r,), type="primary")
+            with b.popover("Delete"):
+                st.write("Delete this document permanently?")
+                if st.button("Yes, delete", key=f"d{r['id']}"):
+                    storage.delete(r["id"]); st.rerun()
