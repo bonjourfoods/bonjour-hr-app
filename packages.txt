@@ -1,0 +1,4 @@
+libreoffice-writer
+fonts-noto-core
+fonts-noto-ui-core
+fonts-liberation
