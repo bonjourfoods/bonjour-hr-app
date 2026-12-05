@@ -95,9 +95,10 @@ if go:
                 st.session_state.body = ai.generate(st.secrets["GEMINI_API_KEY"], dtype, details, lang, tone,
                                                     datetime.date.today().strftime("%d %B %Y"))
                 st.session_state.title = dtype.split(" (")[0]
+            except ai.AIError as e:
+                st.error(str(e))
             except Exception as e:
-                st.error("The AI service did not respond. Please wait a moment and try again. "
-                         f"(Error: {type(e).__name__})")
+                st.error(f"Something went wrong ({type(e).__name__}). Please try again.")
 
 # ---------- Step 2 ----------
 if "body" in st.session_state:
