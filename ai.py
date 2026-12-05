@@ -11,11 +11,11 @@ following Pakistani labour practice. Rules:
 - Sign off as 'HR Department, {config.COMPANY_NAME}'.
 Write in the language requested."""
 
-def generate(api_key, doc_type, requirement, language, today):
+def generate(api_key, doc_type, requirement, language, tone, today):
     from google import genai
     from google.genai import types
     client = genai.Client(api_key=api_key)
-    prompt = f"Today's date: {today}\nDocument type: {doc_type}\nLanguage: {language}\nHR requirement:\n{requirement}"
+    prompt = f"Today's date: {today}\nDocument type: {doc_type}\nLanguage: {language}\nTone: {tone}\nHR requirement:\n{requirement}"
     r = client.models.generate_content(
         model=config.GEMINI_MODEL, contents=prompt,
         config=types.GenerateContentConfig(system_instruction=SYSTEM, temperature=0.4))
