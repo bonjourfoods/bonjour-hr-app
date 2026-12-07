@@ -1,0 +1,32 @@
+-- Run this whole file once in Supabase > SQL Editor > New query > Run.
+
+create table if not exists employees (
+  id bigint generated always as identity primary key,
+  created_at timestamptz default now(),
+  emp_code text unique not null,
+  name text, cnic text, phone text, department text, designation text,
+  joining_date date, salary numeric, shift_start text, shift_end text,
+  status text default 'Active'
+);
+
+create table if not exists punches (
+  id bigint generated always as identity primary key,
+  emp_code text not null,
+  punch_time timestamp not null,
+  device text,
+  unique (emp_code, punch_time)
+);
+create index if not exists punches_time_idx on punches (punch_time);
+
+create table if not exists hr_settings (
+  key text primary key,
+  value text
+);
+
+alter table employees enable row level security;
+alter table punches enable row level security;
+alter table hr_settings enable row level security;
+
+grant usage on schema public to service_role;
+grant all on table public.employees, public.punches, public.hr_settings, public.documents to service_role;
+grant all on all sequences in schema public to service_role;

@@ -1,6 +1,6 @@
 import datetime, hmac
 import streamlit as st
-import config, ai, docgen, storage
+import config, ai, docgen, storage, hr_pages
 from templates_data import FIELDS, POINTS, URDU_TITLES
 
 st.set_page_config(page_title="Bonjour | HR Document Center", page_icon="📄", layout="centered")
@@ -39,7 +39,7 @@ def login():
                     "<p style='color:#6B7280'>Authorised HR personnel only</p></div>", unsafe_allow_html=True)
         with st.form("login"):
             pw = st.text_input("Password", type="password", placeholder="Enter your password")
-            if st.form_submit_button("Sign in", type="primary", use_container_width=True):
+            if st.form_submit_button("Sign in", type="primary", width="stretch"):
                 if hmac.compare_digest(pw, st.secrets["APP_PASSWORD"]):
                     st.session_state.ok = True; st.rerun()
                 else:
@@ -52,20 +52,41 @@ if not st.session_state.get("ok"):
 with st.sidebar:
     st.image(config.LOGO_PATH, width=120)
     st.markdown("**HR Document Center**")
-    page = st.radio("Navigation", ["New Document", "History"], key="nav", label_visibility="collapsed")
+    page = st.radio("Navigation", ["Dashboard", "Employees", "Attendance", "New Document", "History", "Settings"],
+                    key="nav", label_visibility="collapsed")
     st.divider()
     st.markdown("**Contact details on letterhead**")
     st.caption(f"{config.HR_EMAIL}  \n{config.HR_PHONE}  \n{config.ADDRESS}")
     st.divider()
-    if st.button("Sign out", use_container_width=True):
+    if st.button("Sign out", width="stretch"):
         st.session_state.clear(); st.rerun()
 
 header()
+
+HR_ROUTES = {"Dashboard": hr_pages.dashboard, "Employees": hr_pages.employee_page,
+             "Attendance": hr_pages.attendance_page, "Settings": hr_pages.settings_page}
+if page in HR_ROUTES:
+    try:
+        HR_ROUTES[page]()
+    except Exception as e:
+        msg = str(e)
+        if "Could not find the table" in msg or "does not exist" in msg:
+            msg = "The HR tables are missing. Open Supabase > SQL Editor and run the contents of HR_SQL.txt."
+        elif "403" in msg or "permission denied" in msg:
+            msg = "The database denied access. Run the GRANT lines at the end of HR_SQL.txt in the Supabase SQL Editor."
+        st.error(msg)
+    st.stop()
 
 TYPES = list(POINTS.keys())
 
 def load_template():
     st.session_state.req = POINTS[st.session_state.dtype]
+
+def fill_emp(elist):
+    e = elist.get(st.session_state.get("pick_emp"))
+    if e:
+        st.session_state.emp = e.get("name") or ""
+        st.session_state.dept = ", ".join(x for x in (e.get("designation"), e.get("department")) if x)
 
 def open_doc(row):
     st.session_state.doc_id = row["id"]
@@ -132,6 +153,13 @@ if page == "New Document":
         dtype = c1.selectbox("Document type", TYPES, key="dtype", on_change=load_template)
         lang = c2.selectbox("Language", ["English", "Urdu"], key="lang")
         tone = c3.selectbox("Tone", ["Formal", "Firm", "Friendly"], key="tone")
+        try:
+            elist = {f"{e['emp_code']} · {e.get('name') or ''}": e for e in hr_pages.employees()}
+        except Exception:
+            elist = {}
+        if elist:
+            st.selectbox("Select employee (optional, fills the name and designation)", ["—"] + list(elist),
+                         key="pick_emp", on_change=fill_emp, args=(elist,))
         c4, c5 = st.columns(2)
         emp = c4.text_input("Employee / recipient name", key="emp", placeholder="e.g. Ahmed Ali")
         dept = c5.text_input("Designation / department", key="dept", placeholder="e.g. Packing Department")
@@ -139,8 +167,8 @@ if page == "New Document":
         st.text_area("Instructions for the AI (suggested, edit freely)", key="req", height=170,
                      help="Suggested content for the selected document type. Add, remove or change lines as needed.")
         b1, b2 = st.columns([1, 3])
-        b1.button("Reset suggestion", on_click=load_template, use_container_width=True)
-        go = b2.button("Generate document", type="primary", use_container_width=True)
+        b1.button("Reset suggestion", on_click=load_template, width="stretch")
+        go = b2.button("Generate document", type="primary", width="stretch")
     st.markdown("<div class='note'>Tip: the details above are sent to the AI service to write the document. "
                 "Do not enter CNIC numbers or bank details; leave such items blank and add them after downloading.</div>",
                 unsafe_allow_html=True)
@@ -191,13 +219,13 @@ if page == "New Document":
         docx_bytes = docgen.build_docx(title, body)
         fname = st.session_state.get("fname", "Document")
         d0, d1, d2 = st.columns(3)
-        d0.button("Save changes", on_click=save_current, use_container_width=True, disabled=not st.session_state.get("doc_id"))
+        d0.button("Save changes", on_click=save_current, width="stretch", disabled=not st.session_state.get("doc_id"))
         d1.download_button("Download Word (editable)", docx_bytes, f"{fname}.docx",
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-            on_click=save_current, use_container_width=True)
+            on_click=save_current, width="stretch")
         try:
             d2.download_button("Download PDF", docgen.docx_to_pdf(docx_bytes), f"{fname}.pdf",
-                               "application/pdf", on_click=save_current, use_container_width=True, type="primary")
+                               "application/pdf", on_click=save_current, width="stretch", type="primary")
         except Exception:
             d2.error("PDF could not be created. Please convert the Word file to PDF.")
         st.info("This document was drafted by AI. Please review it carefully before issuing it. "
